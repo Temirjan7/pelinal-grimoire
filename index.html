@@ -22,6 +22,7 @@
 </section>
 <section class="panel stack" id="grimoire">
 <div class="sectionhead"><h2>Заклинания</h2><span id="catalogStatus" role="status">Загрузка…</span></div>
+<div class="resultline"><b>Бонус первого прохождения · эксперт колдовства</b><br><span class="small">Колдовство −30% после мастерства · регенерация маны ×2,75 · сопротивление магии 10%. Одежда не требуется.</span></div>
 <div class="seg school" id="schools"><button data-school="Колдовство">Колдовство</button><button data-school="Разрушение">Разрушение</button></div>
 <div class="filters"><div><label for="mastery">Мастерство школы</label><input id="mastery" type="number" min="0" max="100" step="1" value="75"></div><div><label for="tier">Уровень заклинаний</label><select id="tier"><option value="">Все уровни</option><option value="5">Новичок</option><option value="25">Ученик</option><option value="50">Адепт</option><option value="75">Эксперт</option><option value="100">Мастер</option></select></div></div>
 <input id="search" type="search" placeholder="Найти заклинание…" aria-label="Поиск заклинания">
@@ -34,7 +35,7 @@
 <div class="gift"><h3>Магический источник</h3><p>При 0 маны — восстановление 100% резерва. Один раз за 24 игровых часа, без броска. Отметка хранится только в браузере; сверяйся с сохранением.</p><div class="split"><div><label for="day">Игровой день</label><input id="day" type="number" min="1" step="1" value="1"></div><div><label for="gameTime">Игровое время</label><input id="gameTime" type="time" value="08:00"></div></div><label class="check" style="margin:9px 0"><input type="checkbox" id="zeroMana">Мана полностью исчерпана</label><p id="sourceStatus" role="status"></p><div class="split"><button id="useSource" class="primary" disabled>Применить и копировать</button><button id="undoSource">Отменить отметку</button></div></div>
 <div id="giftList"></div></section>
 <section class="panel"><details><summary>История последних 20 действий</summary><div id="history"></div><button id="clearHistory" class="full" style="margin-top:10px">Очистить историю</button></details></section>
-<p class="foot">Версия интерфейса 2.0 · Web Crypto · Не является сохранением кампании</p>
+<p class="foot">Версия интерфейса 2.1 · Web Crypto · Не является сохранением кампании</p>
 </main><div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 'use strict';
@@ -43,6 +44,7 @@ const store={get(k,d){try{const v=localStorage.getItem('pelinal.v2.'+k);return v
 const BASE=[['Колдовство',75],['Разрушение',75],['Скрытность',60],['Одноручное оружие',40],['Красноречие',45],['Блокирование',30],['Алхимия',25],['Стрельба',20],['Лёгкая броня',20],['Взлом',15],['Двуручное оружие',10],['Кузнечное дело',10],['Карманные кражи',10],['Тяжёлая броня',5],['Без навыка',0]];
 const LEVELS={5:'Новичок',25:'Ученик',50:'Адепт',75:'Эксперт',100:'Мастер'};
 const DISCOUNT={5:0,25:.1,50:.2,75:.3,100:.5};
+const FIRST_RUN={conjurationDiscount:.30,manaRegenMultiplier:2.75,magicResistance:.10};
 let skills=BASE.concat(store.get('custom',[]).filter(x=>Array.isArray(x)&&typeof x[0]==='string'&&!BASE.some(b=>b[0]===x[0])));
 let mastery=Object.assign({'Колдовство':75,'Разрушение':75},store.get('mastery',{}));
 let selected=new Set(store.get('selected',['Колдовство']));selected=new Set([...selected].filter(k=>skills.some(s=>s[0]===k)));if(!selected.size)selected.add('Колдовство');
@@ -79,12 +81,12 @@ $('clearHistory').onclick=()=>{if(confirm('Очистить локальную �
 function syncSchool(){document.querySelectorAll('[data-school]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.school===school)));$('mastery').value=mastery[school];store.set('school',school)}
 function spellAction(s){const target=$('target').value.trim();return 'Применяю «'+s.name+'» ('+s.school+', '+LEVELS[s.level]+')'+(target?' — '+target:'')}
 function renderSpells(){
-const box=$('spellList');box.replaceChildren();const m=mastery[school],disc=DISCOUNT[m],q=$('search').value.trim().toLocaleLowerCase('ru'),tier=$('tier').value;
-$('costNote').textContent=disc===undefined?'Мастерство '+m+': промежуточная скидка не утверждена, показана базовая мана.':'Мастерство '+m+' · экономия маны '+Math.round(disc*100)+'% · талант ×4 только для масштабируемого урона.';
+const box=$('spellList');box.replaceChildren();const m=mastery[school],baseDisc=DISCOUNT[m],gear=school==='Колдовство'?FIRST_RUN.conjurationDiscount:0,disc=baseDisc===undefined?undefined:1-(1-baseDisc)*(1-gear),q=$('search').value.trim().toLocaleLowerCase('ru'),tier=$('tier').value;
+$('costNote').textContent=disc===undefined?'Мастерство '+m+': промежуточная скидка не утверждена; показана базовая мана'+(gear?' с бонусом −30% без учёта мастерства.':'.'):'Мастерство '+m+' · экономия маны '+fmt(disc*100)+'%'+(gear?' (с бонусом первого прохождения)':'')+' · талант ×4 только для масштабируемого урона.';
 const filtered=catalog.filter(s=>s.school===school&&(!tier||s.level===Number(tier))&&($('showLocked').checked||s.level<=m)&&(!q||(s.name+' '+s.effect).toLocaleLowerCase('ru').includes(q)));
 if(!filtered.length){node(box,'p','Нет подходящих заклинаний.','small');return}
 for(const level of [5,25,50,75,100]){const list=filtered.filter(s=>s.level===level).sort((a,b)=>a.name.localeCompare(b.name,'ru'));if(!list.length)continue;const group=node(box,'details',undefined,'spellgroup');group.open=level<=m||!!q||!!tier;node(group,'summary',LEVELS[level]+' · '+list.length+(level>m?' · недоступно':''));
-for(const s of list){const locked=s.level>m;const card=node(group,'article',undefined,'spell'+(locked?' locked':''));const top=node(card,'div',undefined,'spelltop');node(top,'span',s.name,'spellname');const unit=s.unit==='second'?'/с':'';const cost=typeof s.cost==='number'?(disc===undefined?fmt(s.cost):fmt(s.cost*(1-disc)))+unit+' маны':'Мана: нет данных';node(top,'span',cost,'cost');if(typeof s.cost==='number'&&disc!==undefined)node(card,'p','Базовая мана: '+fmt(s.cost)+unit,'mini');if(typeof s.damage==='number'){node(card,'p','Базовый урон: '+fmt(s.damage)+unit+(s.school==='Разрушение'?' · при ×4: '+fmt(s.damage*4)+unit+' до сопротивлений':''));}
+for(const s of list){const locked=s.level>m;const card=node(group,'article',undefined,'spell'+(locked?' locked':''));const top=node(card,'div',undefined,'spelltop');node(top,'span',s.name,'spellname');const unit=s.unit==='second'?'/с':'';const cost=typeof s.cost==='number'?(disc===undefined?fmt(s.cost*(1-gear)):fmt(s.cost*(1-disc)))+unit+' маны':'Мана: нет данных';node(top,'span',cost,'cost');if(typeof s.cost==='number'&&(disc!==undefined||gear))node(card,'p','Базовая мана: '+fmt(s.cost)+unit,'mini');if(typeof s.damage==='number'){node(card,'p','Базовый урон: '+fmt(s.damage)+unit+(s.school==='Разрушение'?' · при ×4: '+fmt(s.damage*4)+unit+' до сопротивлений':''));}
 node(card,'p',s.effect||'Эффект уточняется');const row=node(card,'div',undefined,'row');const copy=node(row,'button','Копировать');copy.disabled=locked;copy.onclick=()=>record(spellAction(s));const roll=node(row,'button','D20 + копировать','primary');roll.disabled=locked;roll.onclick=()=>{const action=spellAction(s);$('action').value=action;rollChecks([s.school],action)};}}
 }
 document.querySelectorAll('[data-school]').forEach(b=>b.onclick=()=>{school=b.dataset.school;syncSchool();renderSpells()});
